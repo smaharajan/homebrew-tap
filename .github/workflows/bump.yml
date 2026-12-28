@@ -48,6 +48,12 @@ jobs:
             echo "could not read latest=[$latest] or current=[$current]" >&2
             exit 1
           fi
+          # Tags end up in sed and git commit; only accept plain version tags.
+          re='^v[0-9]+(\.[0-9]+)*$'
+          if ! [[ $latest =~ $re ]] || ! [[ $current =~ $re ]]; then
+            echo "unexpected tag format latest=[$latest] current=[$current]" >&2
+            exit 1
+          fi
           echo "latest=$latest"   >> "$GITHUB_OUTPUT"
           echo "current=$current" >> "$GITHUB_OUTPUT"
           if [ "$latest" = "$current" ]; then
@@ -60,10 +66,13 @@ jobs:
 
       - name: Rewrite the url and checksum
         if: steps.check.outputs.changed == 'true'
+        env:
+          LATEST: ${{ steps.check.outputs.latest }}
+          CURRENT: ${{ steps.check.outputs.current }}
         run: |
           set -euo pipefail
-          latest='${{ steps.check.outputs.latest }}'
-          current='${{ steps.check.outputs.current }}'
+          latest=$LATEST
+          current=$CURRENT
           url="https://github.com/${UPSTREAM}/archive/refs/tags/${latest}.tar.gz"
           curl -fsSL "$url" -o /tmp/src.tar.gz
           sha=$(shasum -a 256 /tmp/src.tar.gz | cut -d' ' -f1)
@@ -96,12 +105,14 @@ jobs:
 
       - name: Commit
         if: steps.check.outputs.changed == 'true' && inputs.dry_run != true
+        env:
+          LATEST: ${{ steps.check.outputs.latest }}
         run: |
           set -euo pipefail
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "$FORMULA"
-          git commit -m "copilot-sessions ${{ steps.check.outputs.latest }}
+          git commit -m "copilot-sessions ${LATEST}
 
           Checksum computed from the release tarball downloaded in this run."
           git push
